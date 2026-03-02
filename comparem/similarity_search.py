@@ -81,24 +81,43 @@ class SimilaritySearch(object):
         
     def _sort_hit_table(self, input_hit_table, output_hit_table):
         """Sort hit table.
-        
+
         Parameters
         ----------
         input_hit_table : str
             Table to sort.
         output_hit_table : str
-            Name of sorted output table. 
+            Name of sorted output table.
         """
-        
+
         self.logger.info('Sorting table with hits (be patient!).')
         if platform.system() == 'Darwin':
            os.system("LC_ALL=C sed -i '' 's/~/\t/g' %s" % input_hit_table)
-           os.system("LC_ALL=C gsort --parallel=8 -o %s -k1,1 -k3,3 %s" % (input_hit_table, input_hit_table))
         else:
            os.system("LC_ALL=C sed -i 's/~/\t/g' %s" % input_hit_table)
-           os.system("LC_ALL=C sort --parallel=8 -o %s -k1,1 -k3,3 %s" % (input_hit_table, input_hit_table))
 
-        os.system('mv %s %s' % (input_hit_table, output_hit_table))
+        env = dict(os.environ, LC_ALL='C')
+        sort_args = ['-o', input_hit_table, '-k1,1', '-k3,3', input_hit_table]
+
+        def _supports_parallel(cmd):
+            """Return True if cmd exists and accepts the --parallel flag."""
+            try:
+                r = subprocess.run([cmd, '--parallel=1', '-k1,1', '/dev/null'],
+                                   env=env, capture_output=True, timeout=5)
+                return r.returncode == 0
+            except (FileNotFoundError, subprocess.TimeoutExpired):
+                return False
+
+        if _supports_parallel('gsort'):
+            sort_cmd = ['gsort', '--parallel=8'] + sort_args
+        elif _supports_parallel('sort'):
+            sort_cmd = ['sort', '--parallel=8'] + sort_args
+        else:
+            sort_cmd = ['sort'] + sort_args
+
+        subprocess.run(sort_cmd, env=env, check=True)
+
+        shutil.move(input_hit_table, output_hit_table)
      
     def _run_self_blastp(self, query_gene_file, 
                                 evalue, 
